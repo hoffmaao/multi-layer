@@ -10,4 +10,4 @@
 # The full text of the license can be found in the file LICENSE in the
 # multilayer source directory or at <http://www.gnu.org/licenses/>.
 
-from . import model
+from . import model, rheology
