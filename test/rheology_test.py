@@ -39,10 +39,7 @@ def test_the_exponent_comes_out_of_stress_and_grain_size():
     T = 265.0
     n = [rheology.exponent(rheology.KUIPER2020, tau, T, 5e-3) for tau in (1e-3, 0.05, 0.2, 10.0)]
     assert n == sorted(n) and n[0] == pytest.approx(1.8, abs=0.01) and n[-1] == pytest.approx(4.0, abs=0.01)
-    tau_x = rheology.crossover_stress(DIS, GBS, T, 5e-3)
-    assert rheology.exponent(rheology.KUIPER2020, tau_x, T, 5e-3) == pytest.approx(2.9)
-    # finer grains slide more easily: the crossover moves to a higher stress, the exponent falls
-    assert rheology.crossover_stress(DIS, GBS, T, 1e-3) > tau_x
+    # finer grains slide more easily: the exponent falls
     assert rheology.exponent(rheology.KUIPER2020, 0.1, T, 1e-3) < rheology.exponent(rheology.KUIPER2020, 0.1, T, 3e-2)
 
 
@@ -92,6 +89,31 @@ def test_the_summed_power_gives_the_summed_strain_rate():
         summed_power(layer_power, [], membrane_stress=M, stress_below=S, thickness=h)
 
 
+def stress_hessian(terms, stress):
+    r"""The second derivative of the summed power at a uniform stress, ``stress`` times a fixed state."""
+    mesh = firedrake.UnitSquareMesh(1, 1)
+    Z = firedrake.TensorFunctionSpace(mesh, "DG", 0, symmetry=True) * firedrake.VectorFunctionSpace(mesh, "DG", 0)
+    z = Function(Z)
+    z.subfunctions[0].interpolate(Constant(stress) * as_tensor([[0.8, 0.2], [0.2, -0.3]]))
+    z.subfunctions[1].interpolate(Constant(stress) * firedrake.as_vector([0.5, -0.1]))
+    M, S = firedrake.split(z)
+
+    def hessian(**kwargs):
+        P = summed_power(layer_power, terms, membrane_stress=M, stress_below=S, thickness=Constant(100.0), **kwargs)
+        return assemble(derivative(derivative(P, z), z), mat_type="aij").petscmat[:, :]
+    return hessian
+
+
+def test_the_jacobian_of_the_summed_law_is_finite_at_zero_stress():
+    terms = rheology.terms(rheology.KUIPER2020, 260.0, 1e-3)
+    assert np.all(np.isfinite(stress_hessian(terms, 0.0)()))
+
+
+def test_the_floor_does_not_change_the_law_at_the_stresses_of_ice():
+    hessian = stress_hessian(rheology.terms(rheology.KUIPER2020, 260.0, 1e-3), 1e-3)
+    assert np.allclose(hessian(), hessian(floor=0), rtol=1e-10, atol=0)
+
+
 def test_a_series_branch_is_limited_by_its_slowest_member():
     slow = rheology.Mechanism("slow", 2.4, cold=(1e3, 60e3))
     pair = rheology.Series((GBS, slow))
@@ -102,7 +124,9 @@ def test_a_series_branch_is_limited_by_its_slowest_member():
     # the exponent is the logarithmic derivative of the rate
     up = rheology.strain_rates((pair,), tau * 1.001, T, d)[0]
     assert rheology.exponent((pair,), tau, T, d) == pytest.approx(np.log(up / rate) / np.log(1.001), rel=1e-3)
-    assert rheology.terms((DIS, pair), T, d) == rheology.terms((DIS,), T, d)
+    for law in ((DIS, pair), rheology.COMPOSITE):
+        with pytest.raises(ValueError, match="grain-boundary sliding limited by"):
+            rheology.terms(law, T, d)
     assert len(rheology.series_terms((DIS, pair), T, d)[0]) == 2
 
 

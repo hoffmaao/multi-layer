@@ -25,7 +25,11 @@ temperature :math:`T` and the grain size :math:`d`, which a model of the
 microstructure supplies.  In the dual form of this package the
 complementary energies of the mechanisms add as their strain rates do, so
 the sum is exact there: :func:`terms` gives the ``(A_k, n_k)`` that
-``model.minimization.summed_power`` adds up.
+``model.minimization.summed_power`` adds up.  A :class:`Series` branch is
+no power law and has no such term: :func:`terms` refuses a law that holds
+one, such as ``COMPOSITE``.  Give :func:`terms` the law's single mechanisms
+and add each group of :func:`series_terms` with
+``model.minimization.series_layer_residual``.
 
 A :class:`Mechanism` holds laboratory constants, those of uniaxial
 compression (axial stress, axial strain rate, 1/s).  :meth:`Mechanism.rate_factor`
@@ -180,10 +184,17 @@ COMPOSITE = (KUIPER2020[0], Series((KUIPER2020[1], BASAL_SLIP))) + diffusion_cre
 
 
 def terms(mechanisms, T, d=None):
-    r"""``[(A_k, n_k), ...]`` of the single mechanisms of a law at the
-    temperature ``T`` and grain size ``d``; its :class:`Series` branches
-    are no power laws and are left out (``series_terms``)."""
-    return [(m.rate_factor(T, d), m.exponent) for m in mechanisms if not is_series(m)]
+    r"""``[(A_k, n_k), ...]`` of the single mechanisms ``mechanisms`` at the
+    temperature ``T`` and grain size ``d``.  A :class:`Series` branch is no
+    power law and raises ``ValueError``: its terms come from
+    :func:`series_terms`."""
+    mechanisms = list(mechanisms)
+    series = [b.name for b in mechanisms if is_series(b)]
+    if series:
+        raise ValueError(f"no power law for the series branch {', '.join(series)}: give terms the single "
+                         "mechanisms, and add the series branches through series_terms and "
+                         "model.minimization.series_layer_residual")
+    return [(m.rate_factor(T, d), m.exponent) for m in mechanisms]
 
 
 def series_terms(mechanisms, T, d=None):
@@ -217,9 +228,3 @@ def exponent(mechanisms, tau, T, d=None):
     branches' exponents weighted by their strain rates."""
     rates = strain_rates(mechanisms, tau, T, d)
     return sum(_branch_exponent(b, tau, T, d) * r for b, r in zip(mechanisms, rates)) / sum(rates)
-
-
-def crossover_stress(first, second, T, d=None):
-    r"""The effective stress (MPa) at which two mechanisms strain at the
-    same rate."""
-    return (second.rate_factor(T, d) / first.rate_factor(T, d)) ** (1.0 / (first.exponent - second.exponent))

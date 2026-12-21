@@ -132,6 +132,9 @@ def layer_power(**kwargs):
     thickness, flow_law_coefficient, flow_law_exponent : this layer's
     measure : optional
         ``dx`` (the default); the vertex measure for nodal stresses.
+    floor : optional
+        added to :math:`\tau_e^2` (default none): at zero stress the
+        second derivative is not finite for :math:`1 < n < 3` without it.
     """
     M = kwargs["membrane_stress"]
     S_lo = kwargs["stress_below"]
@@ -140,7 +143,7 @@ def layer_power(**kwargs):
     A, n = map(kwargs.get, ("flow_law_coefficient", "flow_law_exponent"))
     measure = kwargs.get("measure", dx)
 
-    M_2 = _membrane_invariant(M)
+    M_2 = _membrane_invariant(M) + kwargs.get("floor", 0)
     return (_half_layer_power(M_2, S_lo, h, A, n)
             + _half_layer_power(M_2, S_hi, h, A, n)) * measure
 
@@ -275,21 +278,26 @@ def basal_stress_power(**kwargs):
     return h * A / (n + 1) * τ_n * measure
 
 
-def summed_power(power, terms, **kwargs):
+def summed_power(power, terms, floor=1e-20, **kwargs):
     r"""Return the dissipation of a flow law that is a sum of mechanisms
 
     Mechanisms that act side by side add their strain rates,
     :math:`\dot\varepsilon = \sum_k A_k\tau_e^{n_k-1}\tau`, and in the
     dual form their complementary energies add in the same way, exactly.
-    ``power`` is a term with one flow law, :func:`layer_power` or
-    :func:`viscous_power`, ``terms`` the mechanisms' ``(A_k, n_k)``
-    (``multilayer.rheology.terms`` builds them from the temperature and
-    the grain size), and the other arguments are those of ``power``.
+    ``power`` is a term with one flow law that takes a ``floor``, as
+    :func:`layer_power` does, ``terms`` the ``(A_k, n_k)`` of the single
+    mechanisms (``multilayer.rheology.terms`` builds them from the
+    temperature and the grain size), and the other arguments are those of
+    ``power``.  Mechanisms in series are no such sum: add them with
+    :func:`series_layer_residual`.  ``floor`` (MPa^2) is added to
+    :math:`\tau_e^2`, so that the Jacobian of a mechanism with
+    :math:`1 < n < 3` is finite at zero stress.
     """
     terms = list(terms)
     if not terms:
         raise ValueError("a flow law needs at least one mechanism")
-    return sum(power(flow_law_coefficient=A, flow_law_exponent=n, **kwargs) for A, n in terms)
+    return sum(power(flow_law_coefficient=A, flow_law_exponent=n, floor=floor, **kwargs)
+               for A, n in terms)
 
 
 def series_layer_residual(**kwargs):
@@ -312,8 +320,9 @@ def series_layer_residual(**kwargs):
         stresses
     terms : the mechanisms' ``(A_k, n_k)``
     floor : optional
-        added to :math:`\tau_e^2` (default ``1e-20`` MPa^2): a mechanism
-        with :math:`n < 1` would divide by zero at rest.
+        added to :math:`\tau_e^2` (default ``1e-20`` MPa^2): at zero
+        stress the compliances of :math:`n > 1` divide by zero, and the
+        Jacobian of any :math:`n < 3` but 1 is not finite.
     """
     M, N = kwargs["membrane_stress"], kwargs["membrane_test"]
     h = kwargs["thickness"]
