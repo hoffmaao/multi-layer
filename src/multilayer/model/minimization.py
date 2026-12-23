@@ -132,6 +132,9 @@ def layer_power(**kwargs):
     thickness, flow_law_coefficient, flow_law_exponent : this layer's
     measure : optional
         ``dx`` (the default); the vertex measure for nodal stresses.
+    floor : optional
+        added to :math:`\tau_e^2` (default none): at zero stress the
+        second derivative is not finite for :math:`1 < n < 3` without it.
     """
     M = kwargs["membrane_stress"]
     S_lo = kwargs["stress_below"]
@@ -140,7 +143,7 @@ def layer_power(**kwargs):
     A, n = map(kwargs.get, ("flow_law_coefficient", "flow_law_exponent"))
     measure = kwargs.get("measure", dx)
 
-    M_2 = _membrane_invariant(M)
+    M_2 = _membrane_invariant(M) + kwargs.get("floor", 0)
     return (_half_layer_power(M_2, S_lo, h, A, n)
             + _half_layer_power(M_2, S_hi, h, A, n)) * measure
 
@@ -273,6 +276,75 @@ def basal_stress_power(**kwargs):
     τ_2 = inner(τ, τ)
     τ_n = conditional(eq(n, 1), τ_2, τ_2 ** ((n + 1) / 2))
     return h * A / (n + 1) * τ_n * measure
+
+
+def summed_power(power, terms, floor=1e-20, **kwargs):
+    r"""Return the dissipation of a flow law that is a sum of mechanisms
+
+    Mechanisms that act side by side add their strain rates,
+    :math:`\dot\varepsilon = \sum_k A_k\tau_e^{n_k-1}\tau`, and in the
+    dual form their complementary energies add in the same way, exactly.
+    ``power`` is a term with one flow law that takes a ``floor``, as
+    :func:`layer_power` does, ``terms`` the ``(A_k, n_k)`` of the single
+    mechanisms (``multilayer.rheology.terms`` builds them from the
+    temperature and the grain size), and the other arguments are those of
+    ``power``.  Mechanisms in series are no such sum: add them with
+    :func:`series_layer_residual`.  ``floor`` (MPa^2) is added to
+    :math:`\tau_e^2`, so that the Jacobian of a mechanism with
+    :math:`1 < n < 3` is finite at zero stress.
+    """
+    terms = list(terms)
+    if not terms:
+        raise ValueError("a flow law needs at least one mechanism")
+    return sum(power(flow_law_coefficient=A, flow_law_exponent=n, floor=floor, **kwargs)
+               for A, n in terms)
+
+
+def series_layer_residual(**kwargs):
+    r"""Return one layer's residual for mechanisms that act in series
+
+    Mechanisms one after the other share the stress and the slowest limits
+    the strain rate, :math:`\dot\varepsilon_{ij} = \varphi(\tau_e)\tau_{ij}`
+    with :math:`\varphi^{-1} = \sum_k \big(A_k\tau_e^{n_k-1}\big)^{-1}`.
+    The complementary energy of that law has no closed form, so this is its
+    derivative, to be added to the derivative of the action: for each
+    half-layer of :func:`layer_power`,
+    :math:`\tfrac{h}{2}\varphi(\tau_e)\,\delta(\tau_e^2)`.  The Jacobian
+    stays symmetric: it is the second derivative of an energy that exists.
+
+    Parameters
+    ----------
+    membrane_stress, stress_below, stress_above, thickness, measure :
+        as in :func:`layer_power`
+    membrane_test, test_below, test_above : the test functions of those
+        stresses
+    terms : the mechanisms' ``(A_k, n_k)``
+    floor : optional
+        added to :math:`\tau_e^2` (default ``1e-20`` MPa^2): at zero
+        stress the compliances of :math:`n > 1` divide by zero, and the
+        Jacobian of any :math:`n < 3` but 1 is not finite.
+    """
+    M, N = kwargs["membrane_stress"], kwargs["membrane_test"]
+    h = kwargs["thickness"]
+    terms = list(kwargs["terms"])
+    measure = kwargs.get("measure", dx)
+    floor = kwargs.get("floor", Constant(1e-20))
+    if not terms:
+        raise ValueError("a series branch needs at least one mechanism")
+    mesh = ufl.domain.extract_unique_domain(M)
+    d = mesh.geometric_dimension
+    d = d() if callable(d) else d
+    M_2 = _membrane_invariant(M)
+    dM_2 = (inner(M, N) - tr(M) * tr(N) / (d + 1)) / 2
+
+    def half(S, σ):
+        t_2 = (M_2 if S is None else M_2 + inner(S, S)) + floor
+        dt_2 = 2 * dM_2 if S is None else 2 * dM_2 + 2 * inner(S, σ)
+        compliance = sum(1 / (A * t_2 ** ((n - 1) / 2)) for A, n in terms)
+        return h / 2 / compliance * dt_2
+
+    return (half(kwargs["stress_below"], kwargs["test_below"])
+            + half(kwargs.get("stress_above"), kwargs.get("test_above"))) * measure
 
 
 def composite_viscous_power(**kwargs):

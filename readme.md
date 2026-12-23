@@ -51,6 +51,10 @@ The standard Glen's law with $n = 3$ is an effective average of these two mechan
 The multilayer model naturally accommodates rheologies that change as a function of depth.
 We can assign different stress exponents and rate factors to each layer, representing the transition from warm basal ice (large recrystallised grains, dislocation creep) to cold upper ice (smaller grains, grain boundary sliding).
 
+`multilayer.rheology` goes further: a flow law that is the sum of creep mechanisms (dislocation creep, grain-boundary sliding, basal slip, diffusion creep), each with its own stress exponent and a rate factor computed from the temperature and grain size.
+`model.minimization.summed_power` adds them in the dual form; its docstring and the module's describe how mechanisms in series enter.
+`test/summed_law_test.py` checks that a layered column under the summed law converges to the laminar-flow solution.
+
 ## Layers that vanish
 
 A layer whose thickness is zero somewhere -- a temperate basal layer that
@@ -168,6 +172,7 @@ python plot_composite.py       # Composite vs uniform comparison
 python plot_schematic.py       # 3D schematic figure
 python series_interface_test.py  # series interfaces and nodal stresses, assembled
 python first_order_test.py     # convergence to the first-order solution (a few minutes)
+python summed_law_test.py      # summed-mechanism flow law against laminar flow
 ```
 
 `plot_ismip_hom.py` and `plot_composite.py` read the intercomparison
