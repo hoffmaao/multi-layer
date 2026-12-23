@@ -37,11 +37,13 @@ returns the rate factor of the tensor law above in the units of this
 package (MPa, m, yr): :math:`f_k = 3^{(n_k+1)/2}/2` times a year in
 seconds.  ``T`` and ``d`` are numbers, arrays or UFL expressions.
 
-Mechanisms here (``KUIPER2020``): dislocation creep and grain-boundary
+Mechanisms here: ``KUIPER2020``, dislocation creep and grain-boundary
 sliding with the constants of Kuiper et al. (2020, The Cryosphere 14,
-2449-2467, Table 3), whose cold and premelting branches meet at 262 K.
-Others (basal slip, diffusion creep, a mechanism whose prefactor depends on
-the fabric) join by adding a :class:`Mechanism` to the list.
+2449-2467, Table 3), whose cold and premelting branches meet at 262 K;
+``BASAL_SLIP`` and :func:`diffusion_creep` from Goldsby & Kohlstedt
+(2001); and ``COMPOSITE``, their composite law.  Others (a mechanism whose
+prefactor depends on the fabric, say) join by adding a :class:`Mechanism`
+to the list.
 """
 from dataclasses import dataclass, replace
 
